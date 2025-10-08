@@ -1,0 +1,139 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SubscriptionCancelReason {
+  USER_REQUESTED
+  PORTAL
+  BILLING_FAILURE
+  ADMIN
+  OTHER
+}
+
+model User {
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String
+  creditBalance    Int      @default(0)
+  stripeCustomerId String?  @unique
+  videos   VideoMetadata[]
+  downloads DownloadHistory[]
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  subscriptions    Subscription[]
+}
+
+model Plan {
+  id           String   @id @default(cuid())
+  key          String               // "basic" | "pro" | "business"
+  interval     PlanInterval
+  currency     PlanCurrency
+  stripePriceId String   @unique     // Stripe Price ID
+  amountMinor  Int                   // price in minor units (cents/paise)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions Subscription[]
+
+}
+
+enum PlanInterval {
+  month
+  year
+}
+
+enum PlanCurrency {
+  usd
+  inr
+}
+
+model Subscription {
+  id                    String   @id @default(cuid())
+  userId                String
+  planId                String
+  stripeCustomerId      String?
+  stripeSubscriptionId  String   @unique
+  status                String   // Stripe status (active, canceled, past_due, etc.)
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean  @default(false)
+
+  canceledAt           DateTime?
+  cancelReason         SubscriptionCancelReason?
+  cancelMessage        String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  pendingPlanChange PendingPlanChange?
+
+
+  @@index([userId])
+  @@index([stripeCustomerId])
+}
+
+model StripeEvent {
+  id          String   @id                          // Stripe event id (e.g. evt_123)
+  type        String?                              // e.g. 'customer.subscription.updated'
+  created     DateTime?                            // Stripe's event.created (converted to Date)
+  processedAt DateTime?                            // when your app finished processing
+  status      String?                              // 'ok' | 'error' | 'received' (optional)
+  error       String?                              // last error message (if any)
+  createdAt   DateTime  @default(now())            // row insertion time
+
+  @@index([created])
+  @@index([status])
+}
+
+
+model PendingPlanChange {
+  id             String        @id @default(cuid())
+  subscriptionId String        @unique        // 1 pending change per subscription
+  planKey        String        // "basic" | "pro" | "business"
+  interval       PlanInterval
+  currency       PlanCurrency
+  effectiveAt    DateTime
+  createdAt      DateTime      @default(now())
+
+  // relation to Subscription
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([effectiveAt])
+}
+
+model VideoMetadata {
+  id            String  @id @default(uuid())
+  title         String
+  duration      String
+  views         Int
+  likes         Int?
+  channel       String
+  thumbnailUrl  String
+  publishedDate String
+  createdAt     DateTime @default(now())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id])
+  downloads     DownloadHistory[]
+}
+
+model DownloadHistory {
+  id          Int      @id @default(autoincrement())
+  url         String
+  downloadUrl String
+  status      String
+  videoId     String
+  video       VideoMetadata @relation(fields: [videoId], references: [id])
+  userId      String
+  user        User           @relation(fields: [userId], references: [id])
+  downloadAt  DateTime @default(now())
+}

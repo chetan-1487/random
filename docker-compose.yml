@@ -1,0 +1,28 @@
+version: "3.9"
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: appdb
+    ports: ["5432:5432"]
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+  api:
+    build: .
+    environment:
+      NODE_ENV: development
+      PORT: 8080
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/appdb?schema=public
+      JWT_ACCESS_SECRET: dev-access-secret-please-change
+      JWT_REFRESH_SECRET: dev-refresh-secret-please-change
+      ACCESS_TOKEN_TTL: 15m
+      REFRESH_TOKEN_TTL: 7d
+      BCRYPT_ROUNDS: 10
+      CORS_ORIGIN: http://localhost:3000
+    ports: ["8080:8080"]
+    depends_on: [db]
+    command: ["node", "dist/server.js"]
+volumes:
+  dbdata:
